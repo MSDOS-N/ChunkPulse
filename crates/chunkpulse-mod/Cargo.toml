@@ -29,13 +29,21 @@ serde_json.workspace = true
 [package.metadata.fabric]
 id = "chunkpulse"
 name = "ChunkPulse"
+version = "0.1.0"
 description = "Zero-overhead Rust chunk telemetry, auto-quarantine, zstd undo chunk regeneration, and real-time embedded Web UI."
+authors = ["MSDOS_N"]
+license = "MIT"
 environment = "*"
 icon = "assets/chunkpulse/icon.png"
 
+[package.metadata.fabric.contact]
+homepage = "https://github.com/MSDOS-N/ChunkPulse"
+sources = "https://github.com/MSDOS-N/ChunkPulse"
+issues = "https://github.com/MSDOS-N/ChunkPulse/issues"
+
 [package.metadata.fabric.depends]
 fabricloader = ">=0.16.0"
-minecraft = ">=26.3"
+minecraft = "~26.3"
 fabric-api = "*"
 
 [package.metadata.fabric.toolchain]
