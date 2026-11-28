@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ChunkPulse — Live Chunk Telemetry &amp; Quarantine</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="pulse-dot"></span>
+      <strong>ChunkPulse</strong>
+      <span class="badge">FLR v2 Rust</span>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><span class="label">TPS</span><span id="kpi-tps" class="val">20.00</span></div>
+      <div class="kpi"><span class="label">MSPT</span><span id="kpi-mspt" class="val">0.00 ms</span></div>
+      <div class="kpi"><span class="label">Active</span><span id="kpi-active" class="val">0</span></div>
+      <div class="kpi warn"><span class="label">Warning</span><span id="kpi-warn" class="val">0</span></div>
+      <div class="kpi crit"><span class="label">Quarantined</span><span id="kpi-quar" class="val">0</span></div>
+      <div class="kpi"><span class="label">Ring Drops</span><span id="kpi-drops" class="val">0</span></div>
+    </div>
+    <div class="top-actions">
+      <select id="dim-select" aria-label="Dimension"></select>
+      <span id="conn-badge" class="conn offline">Connecting…</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel left-panel">
+      <div class="panel-header">
+        <h2>Hot Chunks</h2>
+        <input id="chunk-filter" type="search" placeholder="Filter cx,cz or reason…">
+      </div>
+      <div id="chunk-list" class="chunk-list"></div>
+
+      <div class="panel-header sub">
+        <h3>Audit Feed</h3>
+      </div>
+      <div id="audit-list" class="audit-list"></div>
+    </aside>
+
+    <section class="map-stage">
+      <div class="map-toolbar">
+        <button id="btn-center-origin" type="button">Center (0,0)</button>
+        <button id="btn-center-player" type="button">Follow Player</button>
+        <button id="btn-zoom-in" type="button">+</button>
+        <button id="btn-zoom-out" type="button">−</button>
+        <span id="hover-coords" class="mono">Chunk: —</span>
+      </div>
+      <canvas id="chunk-map"></canvas>
+      <div class="map-legend">
+        <span><i class="swatch healthy"></i>Healthy</span>
+        <span><i class="swatch warning"></i>Warning</span>
+        <span><i class="swatch quarantined"></i>Quarantined</span>
+        <span><i class="swatch player"></i>Player</span>
+      </div>
+    </section>
+
+    <aside class="panel right-panel">
+      <div class="panel-header">
+        <h2>Chunk Inspector</h2>
+        <span id="insp-coords" class="mono muted">Select a chunk</span>
+      </div>
+      <div id="inspector-empty" class="empty-state">
+        Click any chunk on the 2D map or in the Hot Chunks list to inspect its telemetry, manage quarantine, purge entities, regenerate terrain, or restore a <code>zstd</code> Undo snapshot.
+      </div>
+      <div id="inspector-body" class="hidden">
+        <div class="status-banner" id="insp-status-banner">
+          <strong id="insp-status-label">HEALTHY</strong>
+          <div id="insp-reason" class="reason"></div>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="metric"><span>EMA Load</span><strong id="m-ema">0.00 ms/t</strong></div>
+          <div class="metric"><span>20t Avg (1s)</span><strong id="m-20t">0.00 ms/t</strong></div>
+          <div class="metric"><span>100t Avg (5s)</span><strong id="m-100t">0.00 ms/t</strong></div>
+          <div class="metric"><span>1200t Avg (1m)</span><strong id="m-1200t">0.00 ms/t</strong></div>
+        </div>
+
+        <div class="breakdown">
+          <h3>Subsystem Breakdown</h3>
+          <div class="bar-row"><span>BlockEntities</span><span id="b-be" class="mono">0.00 ms (0/t)</span></div>
+          <div class="bar-row"><span>Entities</span><span id="b-ent" class="mono">0.00 ms (0/t)</span></div>
+          <div class="bar-row"><span>Redstone</span><span id="b-rs" class="mono">0.00 ms (0 upd/t)</span></div>
+          <div class="bar-row"><span>Random/Fluid</span><span id="b-rf" class="mono">0.00 ms</span></div>
+        </div>
+
+        <div class="sparkline-box">
+          <h3>Recent Spike Profile (EMA ms/t)</h3>
+          <canvas id="sparkline" width="300" height="68"></canvas>
+        </div>
+
+        <div class="controls">
+          <button id="act-quarantine" class="btn danger" type="button">Quarantine</button>
+          <button id="act-unfreeze" class="btn success" type="button">Unfreeze</button>
+          <button id="act-purge" class="btn warn" type="button">Soft Purge</button>
+          <button id="act-regen" class="btn critical" type="button">Regenerate…</button>
+        </div>
+
+        <div class="undo-section">
+          <div class="panel-header sub">
+            <h3>Undo Snapshots (zstd)</h3>
+            <button id="act-refresh-detail" type="button" class="mini">Refresh</button>
+          </div>
+          <div id="snapshot-list" class="snapshot-list"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="auth-modal" class="modal hidden">
+    <div class="modal-card">
+      <h2>ChunkPulse Authentication</h2>
+      <p>Run <code>/pulse web</code> in Minecraft chat or server console to generate a one-time login link or token.</p>
+      <form id="auth-form">
+        <input id="token-input" type="text" placeholder="Paste one-time token…" autocomplete="off" required>
+        <button type="submit" class="btn primary">Unlock Dashboard</button>
+      </form>
+      <p id="auth-err" class="err-msg"></p>
+    </div>
+  </div>
+
+  <div id="regen-modal" class="modal hidden">
+    <div class="modal-card">
+      <h2>Confirm Chunk Regeneration</h2>
+      <p>This resets chunk <strong id="regen-target-label" class="mono"></strong> to world-seed terrain. A <code>zstd</code> Undo snapshot will be captured automatically beforehand.</p>
+      <p>Type <code id="regen-confirm-expected"></code> to confirm:</p>
+      <input id="regen-confirm-input" type="text" autocomplete="off">
+      <div class="modal-buttons">
+        <button id="regen-cancel" type="button" class="btn">Cancel</button>
+        <button id="regen-submit" type="button" class="btn critical">Regenerate Chunk</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/assets/app.js"></script>
+</body>
+</html>

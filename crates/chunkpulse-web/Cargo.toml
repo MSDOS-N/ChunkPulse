@@ -1,0 +1,22 @@
+[package]
+name = "chunkpulse-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+chunkpulse-core = { path = "../chunkpulse-core" }
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+dashmap.workspace = true
+getrandom.workspace = true
+tokio.workspace = true
+axum.workspace = true
+futures-util.workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

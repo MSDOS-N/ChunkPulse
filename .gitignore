@@ -1,0 +1,8 @@
+/target/
+crates/*/target/
+.flr/
+crates/*/.flr/
+*.jar
+*.log
+.DS_Store
+Thumbs.db

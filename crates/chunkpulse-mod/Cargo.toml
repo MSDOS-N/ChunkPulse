@@ -1,0 +1,51 @@
+[package]
+name = "chunkpulse-mod"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Real-time chunk lag telemetry, quarantine, zstd undo regeneration, and embedded Web UI for Minecraft Fabric"
+
+[lib]
+name = "chunkpulse_mod"
+crate-type = ["cdylib"]
+
+[features]
+default = ["mc_26_3"]
+mc_26_3 = []
+mc_1_21 = []
+mc_1_20 = []
+
+[dependencies]
+chunkpulse-core = { path = "../chunkpulse-core" }
+chunkpulse-web = { path = "../chunkpulse-web" }
+fabric-rs-sdk = "0.2.1"
+dashmap.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[package.metadata.fabric]
+id = "chunkpulse"
+name = "ChunkPulse"
+description = "Zero-overhead Rust chunk telemetry, auto-quarantine, zstd undo chunk regeneration, and real-time embedded Web UI."
+environment = "*"
+icon = "assets/chunkpulse/icon.png"
+
+[package.metadata.fabric.depends]
+fabricloader = ">=0.16.0"
+minecraft = ">=26.3"
+fabric-api = "*"
+
+[package.metadata.fabric.toolchain]
+mc_version = "26.3"
+fabric_loader = "0.20.1"
+fabric_api = "0.167.0+26.3"
+
+[package.metadata.fabric.build]
+source_fallback = "none"
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+]

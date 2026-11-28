@@ -1,0 +1,18 @@
+[package]
+name = "chunkpulse-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+zstd.workspace = true
+postcard.workspace = true
+crossbeam-queue.workspace = true
+dashmap.workspace = true
+parking_lot.workspace = true
+thiserror.workspace = true
