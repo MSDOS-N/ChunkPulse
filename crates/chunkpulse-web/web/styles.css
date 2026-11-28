@@ -40,10 +40,9 @@ body {
 }
 
 .brand { display: flex; align-items: center; gap: 10px; font-size: 15px; }
-.pulse-dot {
-  width: 10px; height: 10px; border-radius: 50%;
-  background: var(--healthy);
-  box-shadow: 0 0 10px var(--healthy);
+.brand-logo {
+  width: 28px; height: 28px; border-radius: 6px;
+  border: 1px solid var(--border);
 }
 .badge {
   font-size: 11px; padding: 2px 7px; border-radius: 999px;

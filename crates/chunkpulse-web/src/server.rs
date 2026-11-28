@@ -22,6 +22,7 @@ use crate::auth::{AuthManager, SessionInfo};
 const INDEX_HTML: &str = include_str!("../web/index.html");
 const STYLES_CSS: &str = include_str!("../web/styles.css");
 const APP_JS: &str = include_str!("../web/app.js");
+const ICON_PNG: &[u8] = include_bytes!("../../chunkpulse-mod/assets/chunkpulse/icon.png");
 
 pub type OverviewProvider = Arc<dyn Fn() -> Arc<WorldOverview> + Send + Sync>;
 pub type SnapshotsProvider = Arc<dyn Fn(&str, i32, i32) -> Vec<SnapshotSummary> + Send + Sync>;
@@ -144,6 +145,7 @@ pub fn build_router(ctx: WebContext) -> Router {
         .route("/", get(serve_index))
         .route("/assets/styles.css", get(serve_css))
         .route("/assets/app.js", get(serve_js))
+        .route("/assets/icon.png", get(serve_icon))
         .route("/api/auth/exchange", post(api_auth_exchange))
         .route("/api/auth/me", get(api_auth_me))
         .route("/api/overview", get(api_overview))
@@ -176,6 +178,10 @@ async fn serve_js() -> impl IntoResponse {
         )],
         APP_JS,
     )
+}
+
+async fn serve_icon() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "image/png")], ICON_PNG)
 }
 
 fn extract_session_token(headers: &HeaderMap, query_session: Option<&str>) -> Option<String> {

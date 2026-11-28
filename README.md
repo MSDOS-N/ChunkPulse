@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="crates/chunkpulse-mod/assets/chunkpulse/icon.png" alt="ChunkPulse Logo" width="128" />
+</p>
+
 # ChunkPulse
 
 **ChunkPulse** is a real-time Minecraft Fabric chunk profiler, automatic lag-machine quarantine engine, safe world-seed chunk regenerator (`zstd` Undo snapshots), and embedded HTTP/WebSocket dashboard — written in **Rust** on top of [FLR v2 (`fabric-rs-sdk`)](https://github.com/MSDOS-N/FLR).

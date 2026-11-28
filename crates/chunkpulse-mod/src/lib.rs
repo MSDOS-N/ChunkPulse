@@ -75,7 +75,7 @@ pub fn on_init(ctx: &mut JvmContext<'_>) -> Result<(), FabricError> {
         rt.ring.push_tick_end(tick, tick_nanos);
 
         actions::process_pending_actions(c, server);
-        if tick % 10 == 0 {
+        if tick % 5 == 0 {
             actions::collect_players_and_dispatch_alerts(c, server);
         }
         Ok(())

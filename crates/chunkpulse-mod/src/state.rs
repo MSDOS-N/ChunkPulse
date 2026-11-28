@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use chunkpulse_core::aggregator::AdminAlert;
 use chunkpulse_core::{
     ActionQueue, AggregatorEngine, ChunkKey, ChunkPulseConfig, DimensionRegistry, MetricKind,
-    MetricSample, QuarantineManager, SnapshotSummary, TelemetryRing, UndoStore, WorldOverview,
+    MetricSample, PlayerPositionView, QuarantineManager, SnapshotSummary, TelemetryRing, UndoStore,
+    WorldOverview,
 };
 use chunkpulse_web::{AuthManager, WebContext, WebServerHandle};
 use fabric_rs::jni::objects::{GlobalRef, JObject, JValue};
@@ -25,6 +26,7 @@ pub struct PulseRuntime {
     pub action_queue: Arc<ActionQueue>,
     pub auth: Arc<AuthManager>,
     pub overview_cache: Arc<RwLock<Arc<WorldOverview>>>,
+    pub players_cache: Arc<RwLock<Vec<PlayerPositionView>>>,
     pub audit_queue: Mutex<VecDeque<(String, String, Option<String>, Option<i32>, Option<i32>)>>,
     pub pending_alerts: Mutex<VecDeque<AdminAlert>>,
     pub web_handle: Mutex<Option<WebServerHandle>>,
@@ -65,6 +67,7 @@ pub fn init_or_get_runtime() -> Arc<PulseRuntime> {
             let action_queue = Arc::new(ActionQueue::new());
             let auth = Arc::new(AuthManager::new());
             let overview_cache = Arc::new(RwLock::new(Arc::new(WorldOverview::default())));
+            let players_cache = Arc::new(RwLock::new(Vec::new()));
 
             let rt = Arc::new(PulseRuntime {
                 config: Arc::new(RwLock::new(config)),
@@ -77,6 +80,7 @@ pub fn init_or_get_runtime() -> Arc<PulseRuntime> {
                 action_queue,
                 auth,
                 overview_cache,
+                players_cache,
                 audit_queue: Mutex::new(VecDeque::with_capacity(64)),
                 pending_alerts: Mutex::new(VecDeque::with_capacity(64)),
                 web_handle: Mutex::new(None),
@@ -107,6 +111,7 @@ fn spawn_aggregator_worker(rt: Arc<PulseRuntime>) {
                     }
                 }
 
+                engine.update_players(rt.players_cache.read().clone());
                 let cfg = rt.config.read().clone();
                 let before_quar = rt.quarantine.epoch();
                 let ticked = engine.step(&rt.ring, &rt.dims, &rt.quarantine, &cfg);

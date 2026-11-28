@@ -296,28 +296,24 @@ pub fn collect_players_and_dispatch_alerts<'local>(
         if p_obj.is_null() {
             continue;
         }
-        let player = Player::from_jobject(p_obj);
-        let Ok(lvl) = fabric_rs::api::Entity::from_jobject(unsafe { JObject::from_raw(player.as_jobject().as_raw()) })
-            .get_level(ctx)
-        else {
+        let ent = fabric_rs::api::Entity::from_jobject(p_obj);
+        let Ok(lvl) = ent.get_level(ctx) else {
             continue;
         };
         let dim_id = rt
             .resolve_level_dim_id(&mut ctx.env, lvl.as_jobject())
             .unwrap_or(0);
         let dim_name = rt.dims.name(dim_id);
-        let ent = fabric_rs::api::Entity::from_jobject(unsafe { JObject::from_raw(player.as_jobject().as_raw()) });
         let x = ent.get_x(ctx).unwrap_or(0.0);
         let y = ent.get_y(ctx).unwrap_or(0.0);
         let z = ent.get_z(ctx).unwrap_or(0.0);
-        std::mem::forget(ent);
         let cx = (x.floor() as i32) >> 4;
         let cz = (z.floor() as i32) >> 4;
 
         let name = call_method_cached(
             &GET_NAME,
             &mut ctx.env,
-            player.as_jobject(),
+            ent.as_jobject(),
             "net/minecraft/world/entity/player/Player",
             "getScoreboardName",
             "()Ljava/lang/String;",
@@ -332,7 +328,7 @@ pub fn collect_players_and_dispatch_alerts<'local>(
         let uuid = call_method_cached(
             &GET_UUID,
             &mut ctx.env,
-            player.as_jobject(),
+            ent.as_jobject(),
             "net/minecraft/world/entity/Entity",
             "getStringUUID",
             "()Ljava/lang/String;",
@@ -354,6 +350,8 @@ pub fn collect_players_and_dispatch_alerts<'local>(
             cx,
             cz,
         });
+
+        let player = Player::from_jobject(unsafe { JObject::from_raw(ent.as_jobject().as_raw()) });
 
         // Show subtle actionbar notice when standing inside a quarantined chunk every 40 ticks
         if rt.server_tick.load(std::sync::atomic::Ordering::Relaxed) % 40 == 0
@@ -420,12 +418,10 @@ pub fn collect_players_and_dispatch_alerts<'local>(
                 }
             }
         }
+        std::mem::forget(player);
     }
 
-    if let Some(engine_cache) = rt.overview_cache.try_read() {
-        let _ = engine_cache;
-    }
-    // Update positions directly inside overview_cache if aggregator hasn't overwritten it this tick
+    *rt.players_cache.write() = positions.clone();
     let mut ov_guard = rt.overview_cache.write();
     let mut cloned = (**ov_guard).clone();
     cloned.players = positions;

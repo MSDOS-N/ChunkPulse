@@ -687,4 +687,32 @@ mod tests {
         assert_eq!(ov.quarantined_count, 1);
         assert_eq!(ov.active_chunks[0].status, ChunkStatus::Quarantined);
     }
+
+    #[test]
+    fn players_persist_across_aggregator_ticks() {
+        let ring = TelemetryRing::new(1024);
+        let dims = DimensionRegistry::new();
+        let quarantine = QuarantineManager::new();
+        let cfg = ChunkPulseConfig::default();
+        let mut agg = AggregatorEngine::new();
+
+        agg.update_players(vec![PlayerPositionView {
+            uuid: "0000-0000".to_string(),
+            name: "MSDOS_N".to_string(),
+            dim: "minecraft:overworld".to_string(),
+            x: 16.5,
+            y: 70.0,
+            z: -32.2,
+            cx: 1,
+            cz: -2,
+        }]);
+
+        for tick in 1..=5u64 {
+            ring.push_tick_end(tick, 1_000_000);
+            agg.step(&ring, &dims, &quarantine, &cfg);
+            let ov = agg.overview();
+            assert_eq!(ov.players.len(), 1);
+            assert_eq!(ov.players[0].name, "MSDOS_N");
+        }
+    }
 }
