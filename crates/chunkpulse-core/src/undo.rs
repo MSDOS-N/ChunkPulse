@@ -238,13 +238,13 @@ impl UndoStore {
         for entry in fs::read_dir(&self.root)? {
             let entry = entry?;
             let p = entry.path();
-            if p.extension().and_then(|s| s.to_str()) == Some("cpz") {
-                if let Ok(meta) = entry.metadata() {
-                    let len = meta.len();
-                    let modified = meta.modified().unwrap_or(UNIX_EPOCH);
-                    total_size += len;
-                    all_files.push((modified, len, p));
-                }
+            if p.extension().and_then(|s| s.to_str()) == Some("cpz")
+                && let Ok(meta) = entry.metadata()
+            {
+                let len = meta.len();
+                let modified = meta.modified().unwrap_or(UNIX_EPOCH);
+                total_size += len;
+                all_files.push((modified, len, p));
             }
         }
 

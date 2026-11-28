@@ -3,7 +3,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChunkPulseConfig {
     pub thresholds: ThresholdsConfig,
@@ -117,20 +117,6 @@ pub struct PurgeConfig {
     pub remove_hostile_mobs: bool,
     pub remove_xp_orbs: bool,
     pub clear_scheduled_ticks: bool,
-}
-
-impl Default for ChunkPulseConfig {
-    fn default() -> Self {
-        Self {
-            thresholds: ThresholdsConfig::default(),
-            quarantine: QuarantinePolicyConfig::default(),
-            whitelist: WhitelistConfig::default(),
-            web: WebConfig::default(),
-            undo: UndoConfig::default(),
-            notifications: NotificationsConfig::default(),
-            purge: PurgeConfig::default(),
-        }
-    }
 }
 
 impl Default for ThresholdsConfig {

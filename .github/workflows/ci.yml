@@ -1,19 +1,88 @@
-name: CI
+name: Build & Test ChunkPulse
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  rust-tests:
+  test:
+    name: Rust Unit & Web Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
-      - run: cargo clippy --workspace --all-targets -- -D warnings || cargo check --workspace
+      - name: Run unit & integration tests
+        run: cargo test --workspace
+      - name: Check core & web with Clippy
+        run: cargo clippy -p chunkpulse-core -p chunkpulse-web --all-targets -- -D warnings
+      - name: Typecheck entire workspace
+        run: cargo check --workspace
+
+  build-jar:
+    name: Build Fabric Fat JAR (Linux + Windows)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu,x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: jar-build
+
+      - name: Cache FLR toolchain index
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/flr
+          key: flr-cache-mc26.3-${{ hashFiles('crates/chunkpulse-mod/Cargo.toml') }}
+
+      - name: Install cargo-xwin
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-xwin
+
+      - name: Install cargo-fabric
+        run: |
+          if ! command -v cargo-fabric >/dev/null 2>&1; then
+            cargo install cargo-fabric --version 0.2.1 --locked
+          fi
+
+      - name: Sync Minecraft 26.3 SDK index
+        working-directory: crates/chunkpulse-mod
+        run: cargo fabric sync
+
+      - name: Build multi-platform Fat JAR
+        working-directory: crates/chunkpulse-mod
+        env:
+          XWIN_ACCEPT_LICENSE: "true"
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
+        run: |
+          cargo fabric build --release \
+            --target x86_64-unknown-linux-gnu \
+            --target x86_64-pc-windows-msvc \
+            --strict-targets
+          cargo fabric inspect target/fabric/chunkpulse-*.jar
+
+      - name: Upload Mod JAR Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chunkpulse-mc26.3-fat-jar
+          path: crates/chunkpulse-mod/target/fabric/chunkpulse-*.jar
+          if-no-files-found: error
+          retention-days: 14

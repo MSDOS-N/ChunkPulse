@@ -193,7 +193,7 @@ impl ChunkAccumulator {
         }
         self.history_1200t.push_back(TickSlot { total_ns: total });
 
-        if tick % 5 == 0 {
+        if tick.is_multiple_of(5) {
             if self.sparkline_ms.len() >= 60 {
                 self.sparkline_ms.pop_front();
             }

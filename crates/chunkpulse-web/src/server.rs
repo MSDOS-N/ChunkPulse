@@ -185,15 +185,15 @@ async fn serve_icon() -> impl IntoResponse {
 }
 
 fn extract_session_token(headers: &HeaderMap, query_session: Option<&str>) -> Option<String> {
-    if let Some(s) = query_session {
-        if !s.is_empty() {
-            return Some(s.to_string());
-        }
+    if let Some(s) = query_session
+        && !s.is_empty()
+    {
+        return Some(s.to_string());
     }
-    if let Some(auth) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
-        if let Some(bearer) = auth.strip_prefix("Bearer ") {
-            return Some(bearer.trim().to_string());
-        }
+    if let Some(auth) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok())
+        && let Some(bearer) = auth.strip_prefix("Bearer ")
+    {
+        return Some(bearer.trim().to_string());
     }
     if let Some(cookie_hdr) = headers.get(header::COOKIE).and_then(|v| v.to_str().ok()) {
         for part in cookie_hdr.split(';') {
@@ -497,10 +497,10 @@ async fn ws_handler(
 async fn handle_ws(socket: WebSocket, ctx: WebContext) {
     let (mut sender, mut receiver) = socket.split();
     let initial = (ctx.overview_provider)();
-    if let Ok(json) = serde_json::to_string(&*initial) {
-        if sender.send(Message::Text(json.into())).await.is_err() {
-            return;
-        }
+    if let Ok(json) = serde_json::to_string(&*initial)
+        && sender.send(Message::Text(json.into())).await.is_err()
+    {
+        return;
     }
 
     let mut rx = ctx.ws_tx.subscribe();

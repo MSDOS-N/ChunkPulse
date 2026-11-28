@@ -1,3 +1,5 @@
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 

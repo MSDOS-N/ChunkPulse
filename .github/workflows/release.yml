@@ -1,25 +1,49 @@
-name: Release Modrinth Fat JAR
+name: Release ChunkPulse JAR
 
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (e.g. v0.1.0)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
-  build-fat-jar:
+  release:
+    name: Build & Publish Release Fat JAR
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 25
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-gnu,x86_64-pc-windows-msvc
-      - run: cargo install cargo-fabric --version 0.2.1 --locked
-      - run: cargo install cargo-xwin --locked
-      - name: Sync Minecraft 26.3 & build Fat JAR
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-xwin
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-xwin
+
+      - name: Install cargo-fabric
+        run: cargo install cargo-fabric --version 0.2.1 --locked
+
+      - name: Sync & build Fat JAR (Linux + Windows static CRT)
         working-directory: crates/chunkpulse-mod
         env:
           XWIN_ACCEPT_LICENSE: "true"
@@ -28,8 +52,19 @@ jobs:
           cargo fabric sync
           cargo fabric build --release \
             --target x86_64-unknown-linux-gnu \
-            --target x86_64-pc-windows-msvc
+            --target x86_64-pc-windows-msvc \
+            --strict-targets
           cargo fabric inspect target/fabric/chunkpulse-*.jar
-      - uses: softprops/action-gh-release@v2
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
         with:
-          files: crates/chunkpulse-mod/target/fabric/*.jar
+          name: chunkpulse-release-jar
+          path: crates/chunkpulse-mod/target/fabric/chunkpulse-*.jar
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: crates/chunkpulse-mod/target/fabric/chunkpulse-*.jar
