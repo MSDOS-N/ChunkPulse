@@ -35,6 +35,17 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Install LLVM tools for cargo-xwin
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends llvm clang lld
+          if ! command -v llvm-lib >/dev/null 2>&1; then
+            sudo ln -sf "$(command -v llvm-ar)" /usr/local/bin/llvm-lib
+          fi
+          clang-cl --version
+          lld-link --version
+          llvm-lib --version
+
       - name: Install cargo-xwin
         uses: taiki-e/install-action@v2
         with:
