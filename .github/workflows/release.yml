@@ -22,9 +22,9 @@ jobs:
     name: Build & Publish Release Fat JAR
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 25
@@ -105,7 +105,7 @@ jobs:
           cargo fabric inspect target/fabric/chunkpulse-0.1.0+mc1.20.1.jar
 
       - name: Upload Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: chunkpulse-release-jars
           path: crates/chunkpulse-mod/target/fabric/chunkpulse-*.jar
