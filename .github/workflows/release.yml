@@ -54,7 +54,7 @@ jobs:
       - name: Install cargo-fabric
         run: cargo install cargo-fabric --version 0.2.3 --locked
 
-      - name: Sync & build Fat JAR (Linux + Windows static CRT)
+      - name: Sync & build MC 26.3 Fat JAR (Linux + Windows static CRT)
         working-directory: crates/chunkpulse-mod
         env:
           XWIN_ACCEPT_LICENSE: "true"
@@ -64,13 +64,50 @@ jobs:
           cargo fabric build --release \
             --target x86_64-unknown-linux-gnu \
             --target x86_64-pc-windows-msvc \
-            --strict-targets
-          cargo fabric inspect target/fabric/chunkpulse-*.jar
+            --strict-targets \
+            -o target/fabric/chunkpulse-0.1.0+mc26.3.jar
+          cargo fabric inspect target/fabric/chunkpulse-0.1.0+mc26.3.jar
 
-      - name: Upload Artifact
+      - name: Prepare MC 1.20.1 Fabric intermediary server
+        run: |
+          mkdir -p /tmp/mc1201-server/mods
+          echo "eula=true" > /tmp/mc1201-server/eula.txt
+          curl -fsSL -o /tmp/mc1201-server/fabric-server-launch.jar \
+            "https://meta.fabricmc.net/v2/versions/loader/1.20.1/0.20.1/1.0.1/server/jar"
+          curl -fsSL -o /tmp/mc1201-server/mods/fabric-api-0.92.12+1.20.1.jar \
+            "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.92.12+1.20.1/fabric-api-0.92.12+1.20.1.jar"
+          cd /tmp/mc1201-server
+          java -Xmx1G -jar fabric-server-launch.jar nogui >/tmp/mc1201-init.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 60); do
+            if find .fabric/remappedJars -name "*-intermediary.jar" 2>/dev/null | grep -q .; then
+              sleep 2
+              kill "$PID" 2>/dev/null || true
+              break
+            fi
+            sleep 1
+          done
+          wait "$PID" 2>/dev/null || true
+
+      - name: Configure & build MC 1.20.1 Fat JAR (Linux + Windows static CRT)
+        env:
+          XWIN_ACCEPT_LICENSE: "true"
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
+        run: |
+          python3 -c 'import pathlib; p = pathlib.Path("crates/chunkpulse-mod/Cargo.toml"); s = p.read_text(); s = s.replace("default = [\"mc_26_3\"]", "default = [\"mc_1_20\"]").replace("minecraft = \"~26.3\"", "minecraft = \"~1.20.1\"").replace("mc_version = \"26.3\"", "mc_version = \"1.20.1\"").replace("fabric_api = \"0.167.0+26.3\"", "fabric_api = \"0.92.12+1.20.1\""); p.write_text(s)'
+          cd crates/chunkpulse-mod
+          cargo fabric build --release \
+            --server /tmp/mc1201-server \
+            --target x86_64-unknown-linux-gnu \
+            --target x86_64-pc-windows-msvc \
+            --strict-targets \
+            -o target/fabric/chunkpulse-0.1.0+mc1.20.1.jar
+          cargo fabric inspect target/fabric/chunkpulse-0.1.0+mc1.20.1.jar
+
+      - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: chunkpulse-release-jar
+          name: chunkpulse-release-jars
           path: crates/chunkpulse-mod/target/fabric/chunkpulse-*.jar
 
       - name: Publish GitHub Release

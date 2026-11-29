@@ -91,13 +91,113 @@ jobs:
           cargo fabric build --release \
             --target x86_64-unknown-linux-gnu \
             --target x86_64-pc-windows-msvc \
-            --strict-targets
-          cargo fabric inspect target/fabric/chunkpulse-*.jar
+            --strict-targets \
+            -o target/fabric/chunkpulse-0.1.0+mc26.3.jar
+          cargo fabric inspect target/fabric/chunkpulse-0.1.0+mc26.3.jar
 
       - name: Upload Mod JAR Artifact
         uses: actions/upload-artifact@v4
         with:
           name: chunkpulse-mc26.3-fat-jar
-          path: crates/chunkpulse-mod/target/fabric/chunkpulse-*.jar
+          path: crates/chunkpulse-mod/target/fabric/chunkpulse-0.1.0+mc26.3.jar
+          if-no-files-found: error
+          retention-days: 14
+
+  build-jar-1-20-1:
+    name: Build Fabric Fat JAR (MC 1.20.1, Linux + Windows)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu,x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: jar-build-1.20.1
+
+      - name: Cache MC 1.20.1 server & FLR index
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/flr
+            /tmp/mc1201-server
+          key: flr-cache-mc1.20.1-${{ hashFiles('crates/chunkpulse-mod/Cargo.toml') }}
+
+      - name: Install LLVM tools for cargo-xwin
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends llvm clang lld
+          if ! command -v llvm-lib >/dev/null 2>&1; then
+            sudo ln -sf "$(command -v llvm-ar)" /usr/local/bin/llvm-lib
+          fi
+          clang-cl --version
+          lld-link --version
+          llvm-lib --version
+
+      - name: Install cargo-xwin
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-xwin
+
+      - name: Install cargo-fabric
+        run: |
+          if ! command -v cargo-fabric >/dev/null 2>&1; then
+            cargo install cargo-fabric --version 0.2.3 --locked
+          fi
+
+      - name: Prepare MC 1.20.1 Fabric intermediary server cache
+        run: |
+          if ! find /tmp/mc1201-server/.fabric/remappedJars -name "*-intermediary.jar" 2>/dev/null | grep -q .; then
+            mkdir -p /tmp/mc1201-server/mods
+            echo "eula=true" > /tmp/mc1201-server/eula.txt
+            curl -fsSL -o /tmp/mc1201-server/fabric-server-launch.jar \
+              "https://meta.fabricmc.net/v2/versions/loader/1.20.1/0.20.1/1.0.1/server/jar"
+            curl -fsSL -o /tmp/mc1201-server/mods/fabric-api-0.92.12+1.20.1.jar \
+              "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.92.12+1.20.1/fabric-api-0.92.12+1.20.1.jar"
+            cd /tmp/mc1201-server
+            java -Xmx1G -jar fabric-server-launch.jar nogui >/tmp/mc1201-init.log 2>&1 &
+            PID=$!
+            for i in $(seq 1 60); do
+              if find .fabric/remappedJars -name "*-intermediary.jar" 2>/dev/null | grep -q .; then
+                sleep 2
+                kill "$PID" 2>/dev/null || true
+                break
+              fi
+              sleep 1
+            done
+            wait "$PID" 2>/dev/null || true
+          fi
+          find /tmp/mc1201-server/.fabric/remappedJars -name "*-intermediary.jar"
+
+      - name: Configure crate for MC 1.20.1
+        run: python3 -c 'import pathlib; p = pathlib.Path("crates/chunkpulse-mod/Cargo.toml"); s = p.read_text(); s = s.replace("default = [\"mc_26_3\"]", "default = [\"mc_1_20\"]").replace("minecraft = \"~26.3\"", "minecraft = \"~1.20.1\"").replace("mc_version = \"26.3\"", "mc_version = \"1.20.1\"").replace("fabric_api = \"0.167.0+26.3\"", "fabric_api = \"0.92.12+1.20.1\""); p.write_text(s)'
+
+      - name: Build MC 1.20.1 multi-platform Fat JAR
+        working-directory: crates/chunkpulse-mod
+        env:
+          XWIN_ACCEPT_LICENSE: "true"
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
+        run: |
+          cargo fabric build --release \
+            --server /tmp/mc1201-server \
+            --target x86_64-unknown-linux-gnu \
+            --target x86_64-pc-windows-msvc \
+            --strict-targets \
+            -o target/fabric/chunkpulse-0.1.0+mc1.20.1.jar
+          cargo fabric inspect target/fabric/chunkpulse-0.1.0+mc1.20.1.jar
+
+      - name: Upload MC 1.20.1 Mod JAR Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chunkpulse-mc1.20.1-fat-jar
+          path: crates/chunkpulse-mod/target/fabric/chunkpulse-0.1.0+mc1.20.1.jar
           if-no-files-found: error
           retention-days: 14
