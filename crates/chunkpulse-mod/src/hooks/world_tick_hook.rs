@@ -121,6 +121,31 @@ pub mod server_level_world_tick_mixin {
     }
 }
 
+fn handle_spawn_for_chunk<'local>(
+    ctx: &mut JvmContext<'local>,
+    cb: &CallbackInfo<'local>,
+    args: &[JObject<'local>],
+) -> Result<(), FabricError> {
+    let (Some(level), Some(chunk)) = (args.first(), args.get(1)) else {
+        return Ok(());
+    };
+    let Some(rt) = runtime() else {
+        return Ok(());
+    };
+    if !rt.quarantine.has_any() {
+        return Ok(());
+    }
+    let Some(dim) = rt.resolve_level_dim_id(&mut ctx.env, level) else {
+        return Ok(());
+    };
+    let key = chunk_key_from_chunk_access(ctx, dim, chunk)?;
+    if rt.quarantine.is_quarantined(key) {
+        cb.cancel(ctx)?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "mc_26_3")]
 #[mixin(
     target = "net.minecraft.world.level.NaturalSpawner",
     priority = 1000,
@@ -141,22 +166,31 @@ pub mod natural_spawner_mixin {
         cb: CallbackInfo<'local>,
         args: &[JObject<'local>],
     ) -> Result<(), FabricError> {
-        let (Some(level), Some(chunk)) = (args.first(), args.get(1)) else {
-            return Ok(());
-        };
-        let Some(rt) = runtime() else {
-            return Ok(());
-        };
-        if !rt.quarantine.has_any() {
-            return Ok(());
-        }
-        let Some(dim) = rt.resolve_level_dim_id(&mut ctx.env, level) else {
-            return Ok(());
-        };
-        let key = chunk_key_from_chunk_access(ctx, dim, chunk)?;
-        if rt.quarantine.is_quarantined(key) {
-            cb.cancel(ctx)?;
-        }
-        Ok(())
+        handle_spawn_for_chunk(ctx, &cb, args)
+    }
+}
+
+#[cfg(any(feature = "mc_1_21", feature = "mc_1_20"))]
+#[mixin(
+    target = "net.minecraft.world.level.NaturalSpawner",
+    priority = 1000,
+    side = "common",
+    remap = true
+)]
+pub mod natural_spawner_legacy_mixin {
+    use super::*;
+
+    #[inject(
+        method = "spawnForChunk(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/chunk/LevelChunk;Lnet/minecraft/world/level/NaturalSpawner$SpawnState;ZZZ)V",
+        at = "HEAD",
+        cancellable = true
+    )]
+    pub fn on_spawn_for_chunk<'local>(
+        ctx: &mut JvmContext<'local>,
+        _this: JObject<'local>,
+        cb: CallbackInfo<'local>,
+        args: &[JObject<'local>],
+    ) -> Result<(), FabricError> {
+        handle_spawn_for_chunk(ctx, &cb, args)
     }
 }

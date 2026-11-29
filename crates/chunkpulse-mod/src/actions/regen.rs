@@ -1,15 +1,23 @@
 use std::sync::OnceLock;
 
 use chunkpulse_core::{ChunkSnapshotV1, SectionData};
-use fabric_rs::api::{box_int, BlockPos, BlockState, ServerLevel};
-use fabric_rs::jni::objects::{GlobalRef, JObject, JValue};
+#[cfg(not(feature = "mc_1_20"))]
+use fabric_rs::api::box_int;
+use fabric_rs::api::{BlockPos, BlockState, ServerLevel};
+#[cfg(not(feature = "mc_1_20"))]
+use fabric_rs::jni::objects::GlobalRef;
+use fabric_rs::jni::objects::{JObject, JValue};
+#[cfg(not(feature = "mc_1_20"))]
 use fabric_rs::jni::sys::jlong;
 use fabric_rs::jni_cache::{
     call_method_cached, call_static_method_cached, get_field_cached, get_static_field_cached,
     new_object_cached, CachedFieldId, CachedMethodId, CachedStaticFieldId, CachedStaticMethodId,
 };
-use fabric_rs::{subclass, FabricError, JvmContext, McObject};
+#[cfg(not(feature = "mc_1_20"))]
+use fabric_rs::subclass;
+use fabric_rs::{FabricError, JvmContext, McObject};
 
+#[cfg(not(feature = "mc_1_20"))]
 #[subclass(
     extends = "net/minecraft/server/level/GenerationChunkHolder",
     name = "PulseGenChunkHolder",
@@ -152,6 +160,50 @@ fn capture_java_err<'local, T>(
     }
 }
 
+fn set_chunk_block_state<'local>(
+    ctx: &mut JvmContext<'local>,
+    live_chunk: &JObject<'local>,
+    pos: &BlockPos<'local>,
+    state: &BlockState<'local>,
+) -> Result<(), FabricError> {
+    static SET_BS_INT: OnceLock<CachedMethodId> = OnceLock::new();
+    static SET_BS_BOOL: OnceLock<CachedMethodId> = OnceLock::new();
+
+    if call_method_cached(
+        &SET_BS_INT,
+        &mut ctx.env,
+        live_chunk,
+        "net/minecraft/world/level/chunk/LevelChunk",
+        "setBlockState",
+        "(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Lnet/minecraft/world/level/block/state/BlockState;",
+        &[
+            JValue::Object(pos.as_jobject()),
+            JValue::Object(state.as_jobject()),
+            JValue::Int(18),
+        ],
+    )
+    .is_ok()
+    {
+        return Ok(());
+    }
+
+    let _ = ctx.env.exception_clear();
+    let _ = call_method_cached(
+        &SET_BS_BOOL,
+        &mut ctx.env,
+        live_chunk,
+        "net/minecraft/world/level/chunk/LevelChunk",
+        "setBlockState",
+        "(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Z)Lnet/minecraft/world/level/block/state/BlockState;",
+        &[
+            JValue::Object(pos.as_jobject()),
+            JValue::Object(state.as_jobject()),
+            JValue::Bool(0),
+        ],
+    )?;
+    Ok(())
+}
+
 /// Captures a mandatory zstd Undo snapshot, regenerates `(cx, cz)` via `ChunkGenerator`, relights, and resends chunk packets.
 pub fn regenerate_chunk_with_undo<'local>(
     rt: &PulseRuntime,
@@ -218,7 +270,6 @@ pub fn undo_chunk_from_snapshot<'local>(
         palette_states.push(nbt_bytes_to_block_state(ctx, level, raw)?);
     }
 
-    static SET_BS: OnceLock<CachedMethodId> = OnceLock::new();
     let base_x = cx * 16;
     let base_z = cz * 16;
 
@@ -236,19 +287,7 @@ pub fn undo_chunk_from_snapshot<'local>(
                         for z in 0..16 {
                             for x in 0..16 {
                                 let pos = BlockPos::new(&mut inner, base_x + x, wy, base_z + z)?;
-                                let _ = call_method_cached(
-                                    &SET_BS,
-                                    &mut inner.env,
-                                    &live_chunk,
-                                    "net/minecraft/world/level/chunk/LevelChunk",
-                                    "setBlockState",
-                                    "(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Lnet/minecraft/world/level/block/state/BlockState;",
-                                    &[
-                                        JValue::Object(pos.as_jobject()),
-                                        JValue::Object(state.as_jobject()),
-                                        JValue::Int(18),
-                                    ],
-                                )?;
+                                set_chunk_block_state(&mut inner, &live_chunk, &pos, state)?;
                             }
                         }
                         Ok(())
@@ -269,19 +308,7 @@ pub fn undo_chunk_from_snapshot<'local>(
                                     continue;
                                 };
                                 let pos = BlockPos::new(&mut inner, base_x + x, wy, base_z + z)?;
-                                let _ = call_method_cached(
-                                    &SET_BS,
-                                    &mut inner.env,
-                                    &live_chunk,
-                                    "net/minecraft/world/level/chunk/LevelChunk",
-                                    "setBlockState",
-                                    "(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Lnet/minecraft/world/level/block/state/BlockState;",
-                                    &[
-                                        JValue::Object(pos.as_jobject()),
-                                        JValue::Object(state.as_jobject()),
-                                        JValue::Int(18),
-                                    ],
-                                )?;
+                                set_chunk_block_state(&mut inner, &live_chunk, &pos, state)?;
                             }
                         }
                         Ok(())
@@ -360,6 +387,389 @@ fn clear_chunk_contents<'local>(
     Ok(())
 }
 
+#[cfg(feature = "mc_1_20")]
+fn generate_fresh_proto_chunk<'local>(
+    ctx: &mut JvmContext<'local>,
+    level: &ServerLevel<'local>,
+    cx: i32,
+    cz: i32,
+) -> Result<JObject<'local>, FabricError> {
+    static CP_CTOR: OnceLock<CachedMethodId> = OnceLock::new();
+    static UPGRADE_EMPTY: OnceLock<CachedStaticFieldId> = OnceLock::new();
+    static REG_ACCESS: OnceLock<CachedMethodId> = OnceLock::new();
+    static BIOME_KEY: OnceLock<CachedStaticFieldId> = OnceLock::new();
+    static REG_OR_THROW: OnceLock<CachedMethodId> = OnceLock::new();
+    static PROTO_CTOR: OnceLock<CachedMethodId> = OnceLock::new();
+    static GET_CS: OnceLock<CachedMethodId> = OnceLock::new();
+    static GET_GEN: OnceLock<CachedMethodId> = OnceLock::new();
+    static GET_RS: OnceLock<CachedMethodId> = OnceLock::new();
+    static GET_SM: OnceLock<CachedMethodId> = OnceLock::new();
+    static BLEND_EMPTY: OnceLock<CachedStaticFieldId> = OnceLock::new();
+    static BG_EXEC: OnceLock<CachedStaticMethodId> = OnceLock::new();
+    static CREATE_BIOMES: OnceLock<CachedMethodId> = OnceLock::new();
+    static FILL_NOISE: OnceLock<CachedMethodId> = OnceLock::new();
+    static BUILD_SURFACE: OnceLock<CachedMethodId> = OnceLock::new();
+    static CF_JOIN: OnceLock<CachedMethodId> = OnceLock::new();
+    static GET_CHUNK: OnceLock<CachedMethodId> = OnceLock::new();
+    static IMPOSTER_CTOR: OnceLock<CachedMethodId> = OnceLock::new();
+    static AL_CTOR: OnceLock<CachedMethodId> = OnceLock::new();
+    static AL_ADD: OnceLock<CachedMethodId> = OnceLock::new();
+    static ST_SURFACE: OnceLock<CachedStaticFieldId> = OnceLock::new();
+    static WGR_CTOR: OnceLock<CachedMethodId> = OnceLock::new();
+
+    let cpos = new_object_cached(
+        &CP_CTOR,
+        &mut ctx.env,
+        "net/minecraft/world/level/ChunkPos",
+        "(II)V",
+        &[JValue::Int(cx), JValue::Int(cz)],
+    )?;
+    let upgrade_empty = get_static_field_cached(
+        &UPGRADE_EMPTY,
+        &mut ctx.env,
+        "net/minecraft/world/level/chunk/UpgradeData",
+        "EMPTY",
+        "Lnet/minecraft/world/level/chunk/UpgradeData;",
+    )?
+    .l()?;
+    let reg_acc = call_method_cached(
+        &REG_ACCESS,
+        &mut ctx.env,
+        level.as_jobject(),
+        "net/minecraft/world/level/Level",
+        "registryAccess",
+        "()Lnet/minecraft/core/RegistryAccess;",
+        &[],
+    )?
+    .l()?;
+    let biome_key = get_static_field_cached(
+        &BIOME_KEY,
+        &mut ctx.env,
+        "net/minecraft/core/registries/Registries",
+        "BIOME",
+        "Lnet/minecraft/resources/ResourceKey;",
+    )?
+    .l()?;
+    let biome_reg = call_method_cached(
+        &REG_OR_THROW,
+        &mut ctx.env,
+        &reg_acc,
+        "net/minecraft/core/RegistryAccess",
+        "registryOrThrow",
+        "(Lnet/minecraft/resources/ResourceKey;)Lnet/minecraft/core/Registry;",
+        &[JValue::Object(&biome_key)],
+    )?
+    .l()?;
+
+    let proto = new_object_cached(
+        &PROTO_CTOR,
+        &mut ctx.env,
+        "net/minecraft/world/level/chunk/ProtoChunk",
+        "(Lnet/minecraft/world/level/ChunkPos;Lnet/minecraft/world/level/chunk/UpgradeData;Lnet/minecraft/world/level/LevelHeightAccessor;Lnet/minecraft/core/Registry;Lnet/minecraft/world/level/levelgen/blending/BlendingData;)V",
+        &[
+            JValue::Object(&cpos),
+            JValue::Object(&upgrade_empty),
+            JValue::Object(level.as_jobject()),
+            JValue::Object(&biome_reg),
+            JValue::Object(&JObject::null()),
+        ],
+    )?;
+
+    let cs = call_method_cached(
+        &GET_CS,
+        &mut ctx.env,
+        level.as_jobject(),
+        "net/minecraft/server/level/ServerLevel",
+        "getChunkSource",
+        "()Lnet/minecraft/server/level/ServerChunkCache;",
+        &[],
+    )?
+    .l()?;
+    let chunk_gen = call_method_cached(
+        &GET_GEN,
+        &mut ctx.env,
+        &cs,
+        "net/minecraft/server/level/ServerChunkCache",
+        "getGenerator",
+        "()Lnet/minecraft/world/level/chunk/ChunkGenerator;",
+        &[],
+    )?
+    .l()?;
+    let rs = call_method_cached(
+        &GET_RS,
+        &mut ctx.env,
+        &cs,
+        "net/minecraft/server/level/ServerChunkCache",
+        "randomState",
+        "()Lnet/minecraft/world/level/levelgen/RandomState;",
+        &[],
+    )?
+    .l()?;
+    let sm = call_method_cached(
+        &GET_SM,
+        &mut ctx.env,
+        level.as_jobject(),
+        "net/minecraft/server/level/ServerLevel",
+        "structureManager",
+        "()Lnet/minecraft/world/level/StructureManager;",
+        &[],
+    )?
+    .l()?;
+    let blender = get_static_field_cached(
+        &BLEND_EMPTY,
+        &mut ctx.env,
+        "net/minecraft/world/level/levelgen/blending/Blender",
+        "EMPTY",
+        "Lnet/minecraft/world/level/levelgen/blending/Blender;",
+    )?
+    .l()?;
+    let exec = call_static_method_cached(
+        &BG_EXEC,
+        &mut ctx.env,
+        "net/minecraft/Util",
+        "backgroundExecutor",
+        "()Ljava/util/concurrent/ExecutorService;",
+        &[],
+    )?
+    .l()?;
+
+    static FOR_WGR: OnceLock<CachedMethodId> = OnceLock::new();
+    static GET_CHUNK_NOW: OnceLock<CachedMethodId> = OnceLock::new();
+
+    static SET_STATUS: OnceLock<CachedMethodId> = OnceLock::new();
+    static ST_STRUCT_REFS: OnceLock<CachedStaticFieldId> = OnceLock::new();
+    static ST_BIOMES: OnceLock<CachedStaticFieldId> = OnceLock::new();
+    static ST_NOISE: OnceLock<CachedStaticFieldId> = OnceLock::new();
+    let st_struct_refs = get_static_field_cached(
+        &ST_STRUCT_REFS,
+        &mut ctx.env,
+        "net/minecraft/world/level/chunk/ChunkStatus",
+        "STRUCTURE_REFERENCES",
+        "Lnet/minecraft/world/level/chunk/ChunkStatus;",
+    )?
+    .l()?;
+    let st_biomes = get_static_field_cached(
+        &ST_BIOMES,
+        &mut ctx.env,
+        "net/minecraft/world/level/chunk/ChunkStatus",
+        "BIOMES",
+        "Lnet/minecraft/world/level/chunk/ChunkStatus;",
+    )?
+    .l()?;
+    let st_noise = get_static_field_cached(
+        &ST_NOISE,
+        &mut ctx.env,
+        "net/minecraft/world/level/chunk/ChunkStatus",
+        "NOISE",
+        "Lnet/minecraft/world/level/chunk/ChunkStatus;",
+    )?
+    .l()?;
+
+    // Advance center proto to STRUCTURE_REFERENCES so createBiomes/Beardifier accepts it in WorldGenRegion
+    call_method_cached(
+        &SET_STATUS,
+        &mut ctx.env,
+        &proto,
+        "net/minecraft/world/level/chunk/ProtoChunk",
+        "setStatus",
+        "(Lnet/minecraft/world/level/chunk/ChunkStatus;)V",
+        &[JValue::Object(&st_struct_refs)],
+    )?;
+
+    // Build 3x3 chunk cache and WorldGenRegion-scoped StructureManager first so Beardifier/fillFromNoise never blocks waiting on ServerChunkCache
+    let chunks_list = new_object_cached(&AL_CTOR, &mut ctx.env, "java/util/ArrayList", "()V", &[])?;
+    for dz in -1..=1 {
+        for dx in -1..=1 {
+            let chunk_acc = if dx == 0 && dz == 0 {
+                ctx.env.new_local_ref(&proto)?
+            } else {
+                let gx = cx + dx;
+                let gz = cz + dz;
+                let existing = call_method_cached(
+                    &GET_CHUNK_NOW,
+                    &mut ctx.env,
+                    &cs,
+                    "net/minecraft/server/level/ServerChunkCache",
+                    "getChunkNow",
+                    "(II)Lnet/minecraft/world/level/chunk/LevelChunk;",
+                    &[JValue::Int(gx), JValue::Int(gz)],
+                )
+                .and_then(|v| Ok(v.l()?))
+                .unwrap_or_else(|_| JObject::null());
+                if !existing.is_null() {
+                    new_object_cached(
+                        &IMPOSTER_CTOR,
+                        &mut ctx.env,
+                        "net/minecraft/world/level/chunk/ImposterProtoChunk",
+                        "(Lnet/minecraft/world/level/chunk/LevelChunk;Z)V",
+                        &[JValue::Object(&existing), JValue::Bool(1)],
+                    )?
+                } else {
+                    let npos = new_object_cached(
+                        &CP_CTOR,
+                        &mut ctx.env,
+                        "net/minecraft/world/level/ChunkPos",
+                        "(II)V",
+                        &[JValue::Int(gx), JValue::Int(gz)],
+                    )?;
+                    let nb = new_object_cached(
+                        &PROTO_CTOR,
+                        &mut ctx.env,
+                        "net/minecraft/world/level/chunk/ProtoChunk",
+                        "(Lnet/minecraft/world/level/ChunkPos;Lnet/minecraft/world/level/chunk/UpgradeData;Lnet/minecraft/world/level/LevelHeightAccessor;Lnet/minecraft/core/Registry;Lnet/minecraft/world/level/levelgen/blending/BlendingData;)V",
+                        &[
+                            JValue::Object(&npos),
+                            JValue::Object(&upgrade_empty),
+                            JValue::Object(level.as_jobject()),
+                            JValue::Object(&biome_reg),
+                            JValue::Object(&JObject::null()),
+                        ],
+                    )?;
+                    call_method_cached(
+                        &SET_STATUS,
+                        &mut ctx.env,
+                        &nb,
+                        "net/minecraft/world/level/chunk/ProtoChunk",
+                        "setStatus",
+                        "(Lnet/minecraft/world/level/chunk/ChunkStatus;)V",
+                        &[JValue::Object(&st_biomes)],
+                    )?;
+                    nb
+                }
+            };
+            let _ = call_method_cached(
+                &AL_ADD,
+                &mut ctx.env,
+                &chunks_list,
+                "java/util/List",
+                "add",
+                "(Ljava/lang/Object;)Z",
+                &[JValue::Object(&chunk_acc)],
+            )?;
+        }
+    }
+
+    let st_surface = get_static_field_cached(
+        &ST_SURFACE,
+        &mut ctx.env,
+        "net/minecraft/world/level/chunk/ChunkStatus",
+        "SURFACE",
+        "Lnet/minecraft/world/level/chunk/ChunkStatus;",
+    )?
+    .l()?;
+    let wgr = new_object_cached(
+        &WGR_CTOR,
+        &mut ctx.env,
+        "net/minecraft/server/level/WorldGenRegion",
+        "(Lnet/minecraft/server/level/ServerLevel;Ljava/util/List;Lnet/minecraft/world/level/chunk/ChunkStatus;I)V",
+        &[
+            JValue::Object(level.as_jobject()),
+            JValue::Object(&chunks_list),
+            JValue::Object(&st_surface),
+            JValue::Int(0),
+        ],
+    )?;
+    let wgr_sm = call_method_cached(
+        &FOR_WGR,
+        &mut ctx.env,
+        &sm,
+        "net/minecraft/world/level/StructureManager",
+        "forWorldGenRegion",
+        "(Lnet/minecraft/server/level/WorldGenRegion;)Lnet/minecraft/world/level/StructureManager;",
+        &[JValue::Object(&wgr)],
+    )?
+    .l()?;
+
+    let fut_biomes = call_method_cached(
+        &CREATE_BIOMES,
+        &mut ctx.env,
+        &chunk_gen,
+        "net/minecraft/world/level/chunk/ChunkGenerator",
+        "createBiomes",
+        "(Ljava/util/concurrent/Executor;Lnet/minecraft/world/level/levelgen/RandomState;Lnet/minecraft/world/level/levelgen/blending/Blender;Lnet/minecraft/world/level/StructureManager;Lnet/minecraft/world/level/chunk/ChunkAccess;)Ljava/util/concurrent/CompletableFuture;",
+        &[
+            JValue::Object(&exec),
+            JValue::Object(&rs),
+            JValue::Object(&blender),
+            JValue::Object(&wgr_sm),
+            JValue::Object(&proto),
+        ],
+    )?
+    .l()?;
+    let _ = call_method_cached(
+        &CF_JOIN,
+        &mut ctx.env,
+        &fut_biomes,
+        "java/util/concurrent/CompletableFuture",
+        "join",
+        "()Ljava/lang/Object;",
+        &[],
+    )?;
+    call_method_cached(
+        &SET_STATUS,
+        &mut ctx.env,
+        &proto,
+        "net/minecraft/world/level/chunk/ProtoChunk",
+        "setStatus",
+        "(Lnet/minecraft/world/level/chunk/ChunkStatus;)V",
+        &[JValue::Object(&st_biomes)],
+    )?;
+
+    let fut_noise = call_method_cached(
+        &FILL_NOISE,
+        &mut ctx.env,
+        &chunk_gen,
+        "net/minecraft/world/level/chunk/ChunkGenerator",
+        "fillFromNoise",
+        "(Ljava/util/concurrent/Executor;Lnet/minecraft/world/level/levelgen/blending/Blender;Lnet/minecraft/world/level/levelgen/RandomState;Lnet/minecraft/world/level/StructureManager;Lnet/minecraft/world/level/chunk/ChunkAccess;)Ljava/util/concurrent/CompletableFuture;",
+        &[
+            JValue::Object(&exec),
+            JValue::Object(&blender),
+            JValue::Object(&rs),
+            JValue::Object(&wgr_sm),
+            JValue::Object(&proto),
+        ],
+    )?
+    .l()?;
+    let _ = call_method_cached(
+        &CF_JOIN,
+        &mut ctx.env,
+        &fut_noise,
+        "java/util/concurrent/CompletableFuture",
+        "join",
+        "()Ljava/lang/Object;",
+        &[],
+    )?;
+    call_method_cached(
+        &SET_STATUS,
+        &mut ctx.env,
+        &proto,
+        "net/minecraft/world/level/chunk/ProtoChunk",
+        "setStatus",
+        "(Lnet/minecraft/world/level/chunk/ChunkStatus;)V",
+        &[JValue::Object(&st_noise)],
+    )?;
+
+    call_method_cached(
+        &BUILD_SURFACE,
+        &mut ctx.env,
+        &chunk_gen,
+        "net/minecraft/world/level/chunk/ChunkGenerator",
+        "buildSurface",
+        "(Lnet/minecraft/server/level/WorldGenRegion;Lnet/minecraft/world/level/StructureManager;Lnet/minecraft/world/level/levelgen/RandomState;Lnet/minecraft/world/level/chunk/ChunkAccess;)V",
+        &[
+            JValue::Object(&wgr),
+            JValue::Object(&wgr_sm),
+            JValue::Object(&rs),
+            JValue::Object(&proto),
+        ],
+    )?;
+
+    let _ = (&GET_CHUNK,);
+    Ok(proto)
+}
+
+#[cfg(not(feature = "mc_1_20"))]
 fn generate_fresh_proto_chunk<'local>(
     ctx: &mut JvmContext<'local>,
     level: &ServerLevel<'local>,
@@ -822,7 +1232,6 @@ fn copy_proto_blocks_to_live<'local>(
     let base_z = cz * 16;
 
     static GET_BS: OnceLock<CachedMethodId> = OnceLock::new();
-    static SET_BS: OnceLock<CachedMethodId> = OnceLock::new();
 
     for wy in min_y..max_y {
         let res: Result<(), FabricError> = ctx.env.with_local_frame(512, |env| {
@@ -840,19 +1249,8 @@ fn copy_proto_blocks_to_live<'local>(
                         &[JValue::Object(pos.as_jobject())],
                     )?
                     .l()?;
-                    let _ = call_method_cached(
-                        &SET_BS,
-                        &mut inner.env,
-                        live,
-                        "net/minecraft/world/level/chunk/LevelChunk",
-                        "setBlockState",
-                        "(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Lnet/minecraft/world/level/block/state/BlockState;",
-                        &[
-                            JValue::Object(pos.as_jobject()),
-                            JValue::Object(&new_bs),
-                            JValue::Int(18),
-                        ],
-                    )?;
+                    let state = BlockState::from_jobject(new_bs);
+                    set_chunk_block_state(&mut inner, live, &pos, &state)?;
                 }
             }
             Ok(())
@@ -870,6 +1268,7 @@ fn finalize_and_resend_chunk<'local>(
     cz: i32,
 ) -> Result<(), FabricError> {
     static MARK_UNSAVED: OnceLock<CachedMethodId> = OnceLock::new();
+    static SET_UNSAVED: OnceLock<CachedMethodId> = OnceLock::new();
     static GET_CS: OnceLock<CachedMethodId> = OnceLock::new();
     static F_CMAP: OnceLock<CachedFieldId> = OnceLock::new();
     static F_LIGHT: OnceLock<CachedFieldId> = OnceLock::new();
@@ -882,7 +1281,7 @@ fn finalize_and_resend_chunk<'local>(
     static F_CONN: OnceLock<CachedFieldId> = OnceLock::new();
     static SEND_PKT: OnceLock<CachedMethodId> = OnceLock::new();
 
-    let _ = call_method_cached(
+    if call_method_cached(
         &MARK_UNSAVED,
         &mut ctx.env,
         live,
@@ -890,7 +1289,20 @@ fn finalize_and_resend_chunk<'local>(
         "markUnsaved",
         "()V",
         &[],
-    );
+    )
+    .is_err()
+    {
+        let _ = ctx.env.exception_clear();
+        let _ = call_method_cached(
+            &SET_UNSAVED,
+            &mut ctx.env,
+            live,
+            "net/minecraft/world/level/chunk/ChunkAccess",
+            "setUnsaved",
+            "(Z)V",
+            &[JValue::Bool(1)],
+        );
+    }
 
     let cs = call_method_cached(
         &GET_CS,
@@ -983,6 +1395,28 @@ fn finalize_and_resend_chunk<'local>(
                 &[JValue::Int(i)],
             )?
             .l()?;
+            #[cfg(feature = "mc_1_20")]
+            if let Ok(conn) = get_field_cached(
+                &F_CONN,
+                &mut ctx.env,
+                &p,
+                "net/minecraft/server/level/ServerPlayer",
+                "connection",
+                "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;",
+            )
+            .and_then(|v| Ok(v.l()?))
+            {
+                let _ = call_method_cached(
+                    &SEND_PKT,
+                    &mut ctx.env,
+                    &conn,
+                    "net/minecraft/server/network/ServerPlayerConnection",
+                    "send",
+                    "(Lnet/minecraft/network/protocol/Packet;)V",
+                    &[JValue::Object(&pkt)],
+                );
+            }
+            #[cfg(not(feature = "mc_1_20"))]
             if let Ok(conn) = get_field_cached(
                 &F_CONN,
                 &mut ctx.env,

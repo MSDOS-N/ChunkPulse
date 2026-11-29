@@ -324,9 +324,9 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "fabric-rs-codegen"
-version = "0.2.1"
+version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c0269290f101755aef006d5f72d2cb137e1aa42fd8fab76baecb8111b9b1eb3"
+checksum = "be59b859a204d21a8e2610945e6adc5aac58f4d6c9db40303f093d2811c6eaa9"
 dependencies = [
  "fabric-rs-core",
  "flate2",
@@ -338,9 +338,9 @@ dependencies = [
 
 [[package]]
 name = "fabric-rs-core"
-version = "0.2.1"
+version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c7ac1dd4cb965455bc609a72af5808c90462a55f4b64d92a10f894ced5b8c83"
+checksum = "270326d1ae1f1f01145d4dc0fb250e217a88f9118b50b332f36403ae2c5e35ff"
 dependencies = [
  "flate2",
  "serde",
@@ -350,9 +350,9 @@ dependencies = [
 
 [[package]]
 name = "fabric-rs-macros"
-version = "0.2.1"
+version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a2773d2211129c8e9f2f8d5d7a41dc44ee2a7222d79fdff9e8c152b06ffde877"
+checksum = "6185a8e7a0264ab7399297e616b68127a20e86026d67cbf1f4fcf299cfb6fedd"
 dependencies = [
  "fabric-rs-codegen",
  "fabric-rs-core",
@@ -366,9 +366,9 @@ dependencies = [
 
 [[package]]
 name = "fabric-rs-sdk"
-version = "0.2.1"
+version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fac3444394e7f106a246e45ffca9a7cbe2c6e3cc46bb112c5a1e978635c0c692"
+checksum = "19f27d6b467b5a518a1ad438bcfd2438acb9a2238592ee9f48130fbb78c0076a"
 dependencies = [
  "fabric-rs-core",
  "fabric-rs-macros",

@@ -20,7 +20,7 @@ mc_1_20 = []
 [dependencies]
 chunkpulse-core = { path = "../chunkpulse-core" }
 chunkpulse-web = { path = "../chunkpulse-web" }
-fabric-rs-sdk = "0.2.1"
+fabric-rs-sdk = "0.2.3"
 dashmap.workspace = true
 parking_lot.workspace = true
 serde.workspace = true

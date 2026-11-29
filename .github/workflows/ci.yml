@@ -23,8 +23,12 @@ jobs:
         run: cargo test --workspace
       - name: Check core & web with Clippy
         run: cargo clippy -p chunkpulse-core -p chunkpulse-web --all-targets -- -D warnings
-      - name: Typecheck entire workspace
+      - name: Typecheck entire workspace (mc_26_3)
         run: cargo check --workspace
+      - name: Typecheck obfuscated targets (mc_1_21 & mc_1_20)
+        run: |
+          cargo check -p chunkpulse-mod --no-default-features --features mc_1_21
+          cargo check -p chunkpulse-mod --no-default-features --features mc_1_20
 
   build-jar:
     name: Build Fabric Fat JAR (Linux + Windows)
@@ -71,7 +75,7 @@ jobs:
       - name: Install cargo-fabric
         run: |
           if ! command -v cargo-fabric >/dev/null 2>&1; then
-            cargo install cargo-fabric --version 0.2.1 --locked
+            cargo install cargo-fabric --version 0.2.3 --locked
           fi
 
       - name: Sync Minecraft 26.3 SDK index

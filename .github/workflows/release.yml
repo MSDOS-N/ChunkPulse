@@ -52,7 +52,7 @@ jobs:
           tool: cargo-xwin
 
       - name: Install cargo-fabric
-        run: cargo install cargo-fabric --version 0.2.1 --locked
+        run: cargo install cargo-fabric --version 0.2.3 --locked
 
       - name: Sync & build Fat JAR (Linux + Windows static CRT)
         working-directory: crates/chunkpulse-mod

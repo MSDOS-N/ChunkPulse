@@ -232,7 +232,7 @@ pub fn has_admin_permission<'local>(
     false
 }
 
-/// Sends a message with a clickable OpenUrl link to a `CommandSourceStack`, falling back to plain text on unsupported versions.
+/// Sends a message with a clickable OpenUrl link to a `CommandSourceStack`, supporting both 1.21.5+ (`ClickEvent$OpenUrl`) and legacy `<=1.21.4` (`ClickEvent(Action.OPEN_URL, String)`).
 pub fn send_clickable_url<'local>(
     ctx: &mut JvmContext<'local>,
     source: &JObject<'local>,
@@ -240,102 +240,141 @@ pub fn send_clickable_url<'local>(
     link_label: &str,
     url: &str,
 ) -> Result<(), FabricError> {
-    if let Ok(uri_cls) = find_class_mapped(&mut ctx.env, "java/net/URI") {
-        let _ = uri_cls;
-        let url_j = ctx.new_string(url)?;
-        static URI_CREATE: OnceLock<CachedStaticMethodId> = OnceLock::new();
-        if let Ok(uri_val) = call_static_method_cached(
-            &URI_CREATE,
-            &mut ctx.env,
-            "java/net/URI",
-            "create",
-            "(Ljava/lang/String;)Ljava/net/URI;",
-            &[JValue::Object(&url_j.into())],
-        ) {
-            if let Ok(uri_obj) = uri_val.l() {
-                static OPEN_URL_CTOR: OnceLock<CachedMethodId> = OnceLock::new();
-                if let Ok(click_ev) = new_object_cached(
-                    &OPEN_URL_CTOR,
-                    &mut ctx.env,
-                    "net/minecraft/network/chat/ClickEvent$OpenUrl",
-                    "(Ljava/net/URI;)V",
-                    &[JValue::Object(&uri_obj)],
-                ) {
-                    static EMPTY_STYLE: OnceLock<CachedStaticFieldId> = OnceLock::new();
-                    static WITH_CLICK: OnceLock<CachedMethodId> = OnceLock::new();
-                    static WITH_UNDERLINE: OnceLock<CachedMethodId> = OnceLock::new();
-                    static LITERAL_MID: OnceLock<CachedStaticMethodId> = OnceLock::new();
-                    static SET_STYLE: OnceLock<CachedMethodId> = OnceLock::new();
-                    static APPEND_MID: OnceLock<CachedMethodId> = OnceLock::new();
+    let click_ev = build_open_url_click_event(ctx, url);
+    if let Some(ev) = click_ev {
+        if send_styled_click_component(ctx, source, prefix_text, link_label, &ev).is_ok() {
+            return Ok(());
+        }
+        let _ = ctx.env.exception_clear();
+    }
+    let _ = ctx.env.exception_clear();
+    let fallback = format!("{prefix_text}{url}");
+    let comp = Component::literal(ctx, &fallback)?;
+    send_source_component(ctx, source, comp.as_jobject())
+}
 
-                    if let (Ok(base_style), Ok(prefix_comp), Ok(link_comp)) = (
-                        get_static_field_cached(
-                            &EMPTY_STYLE,
-                            &mut ctx.env,
-                            "net/minecraft/network/chat/Style",
-                            "EMPTY",
-                            "Lnet/minecraft/network/chat/Style;",
-                        )
-                        .and_then(|v| Ok(v.l()?)),
-                        Component::literal(ctx, prefix_text),
-                        Component::literal(ctx, link_label),
+fn build_open_url_click_event<'local>(
+    ctx: &mut JvmContext<'local>,
+    url: &str,
+) -> Option<JObject<'local>> {
+    // MC 1.21.5+ / 26.3+: ClickEvent$OpenUrl(URI)
+    if find_class_mapped(&mut ctx.env, "java/net/URI").is_ok() {
+        if let Ok(url_j) = ctx.new_string(url) {
+            static URI_CREATE: OnceLock<CachedStaticMethodId> = OnceLock::new();
+            if let Ok(uri_val) = call_static_method_cached(
+                &URI_CREATE,
+                &mut ctx.env,
+                "java/net/URI",
+                "create",
+                "(Ljava/lang/String;)Ljava/net/URI;",
+                &[JValue::Object(&url_j.into())],
+            ) {
+                if let Ok(uri_obj) = uri_val.l() {
+                    static OPEN_URL_CTOR: OnceLock<CachedMethodId> = OnceLock::new();
+                    if let Ok(ev) = new_object_cached(
+                        &OPEN_URL_CTOR,
+                        &mut ctx.env,
+                        "net/minecraft/network/chat/ClickEvent$OpenUrl",
+                        "(Ljava/net/URI;)V",
+                        &[JValue::Object(&uri_obj)],
                     ) {
-                        if let Ok(s1) = call_method_cached(
-                            &WITH_CLICK,
-                            &mut ctx.env,
-                            &base_style,
-                            "net/minecraft/network/chat/Style",
-                            "withClickEvent",
-                            "(Lnet/minecraft/network/chat/ClickEvent;)Lnet/minecraft/network/chat/Style;",
-                            &[JValue::Object(&click_ev)],
-                        )
-                        .and_then(|v| Ok(v.l()?))
-                        {
-                            let true_box = fabric_rs::api::box_bool(ctx, true)?;
-                            let s2 = call_method_cached(
-                                &WITH_UNDERLINE,
-                                &mut ctx.env,
-                                &s1,
-                                "net/minecraft/network/chat/Style",
-                                "withUnderlined",
-                                "(Ljava/lang/Boolean;)Lnet/minecraft/network/chat/Style;",
-                                &[JValue::Object(&true_box)],
-                            )
-                            .and_then(|v| Ok(v.l()?))
-                            .unwrap_or(s1);
-
-                            let _ = call_method_cached(
-                                &SET_STYLE,
-                                &mut ctx.env,
-                                link_comp.as_jobject(),
-                                "net/minecraft/network/chat/MutableComponent",
-                                "withStyle",
-                                "(Lnet/minecraft/network/chat/Style;)Lnet/minecraft/network/chat/MutableComponent;",
-                                &[JValue::Object(&s2)],
-                            );
-                            let full = call_method_cached(
-                                &APPEND_MID,
-                                &mut ctx.env,
-                                prefix_comp.as_jobject(),
-                                "net/minecraft/network/chat/MutableComponent",
-                                "append",
-                                "(Lnet/minecraft/network/chat/Component;)Lnet/minecraft/network/chat/MutableComponent;",
-                                &[JValue::Object(link_comp.as_jobject())],
-                            )?
-                            .l()?;
-                            let _ = LITERAL_MID.get();
-                            send_source_component(ctx, source, &full)?;
-                            return Ok(());
-                        }
+                        return Some(ev);
                     }
                 }
             }
         }
     }
     let _ = ctx.env.exception_clear();
-    let fallback = format!("{prefix_text}{url}");
-    let comp = Component::literal(ctx, &fallback)?;
-    send_source_component(ctx, source, comp.as_jobject())
+
+    // MC <=1.21.4: new ClickEvent(ClickEvent$Action.OPEN_URL, url)
+    static ACT_OPEN_URL: OnceLock<CachedStaticFieldId> = OnceLock::new();
+    static CLICK_CTOR_LEGACY: OnceLock<CachedMethodId> = OnceLock::new();
+    let action = get_static_field_cached(
+        &ACT_OPEN_URL,
+        &mut ctx.env,
+        "net/minecraft/network/chat/ClickEvent$Action",
+        "OPEN_URL",
+        "Lnet/minecraft/network/chat/ClickEvent$Action;",
+    )
+    .ok()
+    .and_then(|v| v.l().ok())?;
+    let url_j = ctx.new_string(url).ok()?;
+    let ev = new_object_cached(
+        &CLICK_CTOR_LEGACY,
+        &mut ctx.env,
+        "net/minecraft/network/chat/ClickEvent",
+        "(Lnet/minecraft/network/chat/ClickEvent$Action;Ljava/lang/String;)V",
+        &[JValue::Object(&action), JValue::Object(&url_j.into())],
+    )
+    .ok()?;
+    Some(ev)
+}
+
+fn send_styled_click_component<'local>(
+    ctx: &mut JvmContext<'local>,
+    source: &JObject<'local>,
+    prefix_text: &str,
+    link_label: &str,
+    click_ev: &JObject<'local>,
+) -> Result<(), FabricError> {
+    static EMPTY_STYLE: OnceLock<CachedStaticFieldId> = OnceLock::new();
+    static WITH_CLICK: OnceLock<CachedMethodId> = OnceLock::new();
+    static WITH_UNDERLINE: OnceLock<CachedMethodId> = OnceLock::new();
+    static SET_STYLE: OnceLock<CachedMethodId> = OnceLock::new();
+    static APPEND_MID: OnceLock<CachedMethodId> = OnceLock::new();
+
+    let base_style = get_static_field_cached(
+        &EMPTY_STYLE,
+        &mut ctx.env,
+        "net/minecraft/network/chat/Style",
+        "EMPTY",
+        "Lnet/minecraft/network/chat/Style;",
+    )?
+    .l()?;
+    let prefix_comp = Component::literal(ctx, prefix_text)?;
+    let link_comp = Component::literal(ctx, link_label)?;
+    let s1 = call_method_cached(
+        &WITH_CLICK,
+        &mut ctx.env,
+        &base_style,
+        "net/minecraft/network/chat/Style",
+        "withClickEvent",
+        "(Lnet/minecraft/network/chat/ClickEvent;)Lnet/minecraft/network/chat/Style;",
+        &[JValue::Object(click_ev)],
+    )?
+    .l()?;
+    let true_box = fabric_rs::api::box_bool(ctx, true)?;
+    let s2 = call_method_cached(
+        &WITH_UNDERLINE,
+        &mut ctx.env,
+        &s1,
+        "net/minecraft/network/chat/Style",
+        "withUnderlined",
+        "(Ljava/lang/Boolean;)Lnet/minecraft/network/chat/Style;",
+        &[JValue::Object(&true_box)],
+    )
+    .and_then(|v| Ok(v.l()?))
+    .unwrap_or(s1);
+    let _ = call_method_cached(
+        &SET_STYLE,
+        &mut ctx.env,
+        link_comp.as_jobject(),
+        "net/minecraft/network/chat/MutableComponent",
+        "withStyle",
+        "(Lnet/minecraft/network/chat/Style;)Lnet/minecraft/network/chat/MutableComponent;",
+        &[JValue::Object(&s2)],
+    );
+    let full = call_method_cached(
+        &APPEND_MID,
+        &mut ctx.env,
+        prefix_comp.as_jobject(),
+        "net/minecraft/network/chat/MutableComponent",
+        "append",
+        "(Lnet/minecraft/network/chat/Component;)Lnet/minecraft/network/chat/MutableComponent;",
+        &[JValue::Object(link_comp.as_jobject())],
+    )?
+    .l()?;
+    send_source_component(ctx, source, &full)
 }
 
 pub fn send_source_component<'local>(
@@ -899,6 +938,48 @@ pub fn restore_entity_from_bytes<'local>(
                         );
                     }
                     return Ok(());
+                }
+            }
+        }
+    }
+    let _ = ctx.env.exception_clear();
+
+    // Legacy MC <=1.21.5 fallback: `EntityType.loadEntityRecursive(CompoundTag, Level, Function.identity())`
+    static FN_ID: OnceLock<CachedStaticMethodId> = OnceLock::new();
+    static LOAD_REC_LEGACY: OnceLock<CachedStaticMethodId> = OnceLock::new();
+    if let Ok(id_fn) = call_static_method_cached(
+        &FN_ID,
+        &mut ctx.env,
+        "java/util/function/Function",
+        "identity",
+        "()Ljava/util/function/Function;",
+        &[],
+    ) {
+        if let Ok(fn_obj) = id_fn.l() {
+            if let Ok(ent) = call_static_method_cached(
+                &LOAD_REC_LEGACY,
+                &mut ctx.env,
+                "net/minecraft/world/entity/EntityType",
+                "loadEntityRecursive",
+                "(Lnet/minecraft/nbt/CompoundTag;Lnet/minecraft/world/level/Level;Ljava/util/function/Function;)Lnet/minecraft/world/entity/Entity;",
+                &[
+                    JValue::Object(&tag),
+                    JValue::Object(level.as_jobject()),
+                    JValue::Object(&fn_obj),
+                ],
+            )
+            .and_then(|v| Ok(v.l()?))
+            {
+                if !ent.is_null() {
+                    let _ = call_method_cached(
+                        &ADD_ENT,
+                        &mut ctx.env,
+                        level.as_jobject(),
+                        "net/minecraft/server/level/ServerLevel",
+                        "tryAddFreshEntityWithPassengers",
+                        "(Lnet/minecraft/world/entity/Entity;)Z",
+                        &[JValue::Object(&ent)],
+                    );
                 }
             }
         }
